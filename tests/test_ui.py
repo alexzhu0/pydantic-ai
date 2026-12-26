@@ -4667,6 +4667,39 @@ def test_messages_builder_copies_parts_it_did_not_make():
     assert builder.last_modified(checkpoint, of_type=ModelResponse) is message
 
 
+def test_messages_builder_last_modified_returns_most_recent_match():
+    """`last_modified` returns the newest matching message added or extended since the checkpoint.
+
+    Unit test: exercises `MessagesBuilder` directly when multiple messages of the same type are added after one checkpoint.
+    """
+    builder = MessagesBuilder()
+    checkpoint = builder.checkpoint()
+    builder.add(TextPart('first'))
+    builder.add(UserPromptPart('question 1'))
+    builder.add(TextPart('last'))
+    builder.add(UserPromptPart('question 2'))
+
+    last_response = builder.last_modified(checkpoint, of_type=ModelResponse)
+    assert isinstance(last_response, ModelResponse)
+    assert last_response.parts == [TextPart('last')]
+
+    last_request = builder.last_modified(checkpoint, of_type=ModelRequest)
+    assert isinstance(last_request, ModelRequest)
+    assert [part.content for part in last_request.parts if isinstance(part, UserPromptPart)] == ['question 2']
+
+    # Also prefers a newly created response over an earlier tail response that was extended first.
+    tail_checkpoint = builder.checkpoint()
+    builder.add(UserPromptPart('question 2 continued'))
+    builder.add(TextPart('after tail'))
+    builder.add(UserPromptPart('question 3'))
+    newest_request = builder.last_modified(tail_checkpoint, of_type=ModelRequest)
+    assert isinstance(newest_request, ModelRequest)
+    assert [part.content for part in newest_request.parts if isinstance(part, UserPromptPart)] == ['question 3']
+
+    empty_checkpoint = builder.checkpoint()
+    assert builder.last_modified(empty_checkpoint, of_type=ModelResponse) is None
+
+
 KEEPALIVE = ': keepalive\n\n'
 
 # The keepalive tests below aren't VCR tests: a cassette can't exercise idle timing, the pump's cancellation, or
